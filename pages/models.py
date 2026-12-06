@@ -4,7 +4,7 @@ from django.db import models
 class SiteSettings(models.Model):
     site_name = models.CharField('Название бренда', max_length=100, default='Dav Doner Club')
     tagline = models.CharField('Слоган', max_length=150, default='Здоровый стритфуд')
-    phone = models.CharField('Телефон для шапки сайта', max_length=32, default='+7 (495) 000-00-00')
+    phone = models.CharField('Телефон кафе', max_length=32, default='+7 (495) 000-00-00')
     instagram_url = models.URLField('Instagram', blank=True)
     telegram_url = models.URLField('Telegram', blank=True)
     whatsapp_url = models.URLField('WhatsApp', blank=True)

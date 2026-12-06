@@ -3,15 +3,13 @@
   <div class="container site-footer__grid">
     <div class="site-footer__brand">
       <div class="logo logo--light">
-        <span class="logo__word">Dav</span>
+        <span class="logo__word">{{ site_settings.site_name }}</span>
         <span class="logo__skewer" aria-hidden="true">
           <svg width="22" height="34" viewBox="0 0 26 40" fill="none">
             <line x1="13" y1="2" x2="13" y2="38" stroke="#E35F1E" stroke-width="3" stroke-linecap="round"/>
             <circle cx="13" cy="13" r="7.5" fill="#D9341C"/>
           </svg>
         </span>
-        <span class="logo__word">Doner</span>
-        <span class="logo__club">Club</span>
       </div>
       <p>{{ site_settings.footer_text }}</p>
       <div class="site-footer__social">
@@ -50,7 +48,7 @@
   </div>
 
   <div class="container site-footer__bottom">
-    <span>© {% now "Y" %} Dav Doner Club. Все права защищены.</span>
+    <span>© {% now "Y" %} {{ site_settings.site_name }}. Все права защищены.</span>
     <span class="site-footer__dim">Сайт — демонстрационная версия, фотографии блюд примерные.</span>
   </div>
 </footer>

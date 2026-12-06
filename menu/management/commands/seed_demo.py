@@ -181,7 +181,6 @@ class Command(BaseCommand):
         d.min_order_amount = Decimal('1000')
         d.free_delivery_threshold = Decimal('3000')
         d.paid_delivery_cost = Decimal('250')
-        d.phone = '+7 (495) 123-45-67'
         d.work_hours = 'Ежедневно, 10:00 – 23:00'
         d.preferred_time_enabled = True
         d.save()

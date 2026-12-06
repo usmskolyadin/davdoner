@@ -18,6 +18,19 @@ from .payment_gateway import (
 )
 
 
+def can_start_payment(order: Order) -> bool:
+    return (
+        bool(settings.PAYMENT_GATEWAY)
+        and order.status == Order.Status.CONFIRMED
+        and order.payment_method == Order.PaymentMethod.ONLINE
+        and order.payment_status in {
+            Order.PaymentStatus.PENDING,
+            Order.PaymentStatus.FAILED,
+            Order.PaymentStatus.CANCELLED,
+        }
+    )
+
+
 def start_payment(order: Order) -> PaymentAttempt:
     if order.payment_method != Order.PaymentMethod.ONLINE:
         raise PaymentGatewayError('Для этого заказа онлайн-оплата не выбрана.')

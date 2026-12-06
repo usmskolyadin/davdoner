@@ -10,9 +10,9 @@
       <h1>{{ banner.title|default:"Вкусный и полезный стритфуд" }}</h1>
       <p class="hero__subtitle">{{ banner.subtitle|default:"Донеры, боулы, салаты и блюда на мангале из свежих ингредиентов." }}</p>
       <div class="hero__actions">
-        <a href="{% url 'menu:catalog' %}" class="btn btn--primary btn--lg">
+        <a href="{{ banner.cta_link|default:'/menu/' }}" class="btn btn--primary btn--lg">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><circle cx="6" cy="19" r="2" fill="currentColor"/><circle cx="17" cy="19" r="2" fill="currentColor"/><path d="M3 4h2l2 11h11l2-7H7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          Доставка
+          {{ banner.cta_text|default:"Доставка" }}
         </a>
         <a href="{% url 'menu:catalog' %}" class="btn btn--outline btn--lg">Самовывоз</a>
       </div>

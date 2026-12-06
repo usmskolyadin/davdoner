@@ -7,7 +7,11 @@
       {% if order.payment_status == 'paid' %}
         <h1>Заказ оплачен!</h1>
       {% elif order.payment_status == 'pending' %}
-        <h1>Заказ ожидает оплаты</h1>
+        {% if order.status == 'confirmed' %}
+          <h1>Заказ подтверждён — ожидает оплаты</h1>
+        {% else %}
+          <h1>Заказ ожидает подтверждения</h1>
+        {% endif %}
       {% elif order.payment_status == 'failed' %}
         <h1>Не удалось оплатить заказ</h1>
       {% elif order.payment_status == 'cancelled' %}
@@ -16,6 +20,9 @@
         <h1>Статус платежа обновлён</h1>
       {% endif %}
       <p class="success-page__lead">Номер заказа — <strong>№{{ order.pk }}</strong>. Статус оплаты: {{ order.get_payment_status_display }}.</p>
+      {% if order.payment_status == 'pending' and order.status != 'confirmed' %}
+        <p>Кнопка онлайн-оплаты появится в личном кабинете после подтверждения заказа оператором.</p>
+      {% endif %}
     {% else %}
       <h1>Спасибо, заказ принят!</h1>
       <p class="success-page__lead">Номер заказа — <strong>№{{ order.pk }}</strong>. Мы свяжемся с вами по телефону {{ order.phone }} для подтверждения.</p>

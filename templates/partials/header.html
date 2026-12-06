@@ -2,7 +2,7 @@
 <header class="site-header">
   <div class="container site-header__top">
     <a href="{% url 'pages:home' %}" class="logo" aria-label="{{ site_settings.site_name }} — на главную">
-      <span class="logo__word">Dav</span>
+      <span class="logo__word">{{ site_settings.site_name }}</span>
       <span class="logo__skewer" aria-hidden="true">
         <svg width="26" height="40" viewBox="0 0 26 40" fill="none">
           <line x1="13" y1="2" x2="13" y2="38" stroke="#E35F1E" stroke-width="3" stroke-linecap="round"/>
@@ -10,8 +10,6 @@
           <path d="M13 6.2C14.6 4 17.4 3.6 19 5.4" stroke="#4C7A3A" stroke-width="2" stroke-linecap="round" fill="none"/>
         </svg>
       </span>
-      <span class="logo__word">Doner</span>
-      <span class="logo__club">Club</span>
     </a>
 
     <form class="header-search" action="{% url 'menu:search' %}" method="get" role="search">

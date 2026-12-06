@@ -23,12 +23,21 @@
             {% endif %}
             <span class="order-history__date">{{ order.created_at|date:"d.m.Y H:i" }}</span>
           </div>
+          <div>Оплата: {{ order.get_payment_method_display }}</div>
           <ul>
             {% for item in order.items.all %}
               <li>{{ item.product_name }} × {{ item.quantity }} — {{ item.line_total|floatformat:0 }} ₽</li>
             {% endfor %}
           </ul>
           <div class="order-history__total">Итого: {{ order.total|floatformat:0 }} ₽</div>
+          {% if order.can_start_payment %}
+            <form action="{% url 'orders:retry_payment' order.pk %}" method="post">
+              {% csrf_token %}
+              <button type="submit" class="btn btn--primary">Оплатить заказ</button>
+            </form>
+          {% elif order.payment_method == 'online' and order.status != 'confirmed' and order.payment_status == 'pending' %}
+            <p class="hint">Оплатить онлайн можно будет после подтверждения заказа оператором.</p>
+          {% endif %}
         </div>
         {% endfor %}
       </div>

@@ -14,6 +14,8 @@ from django.core.management.base import CommandError
 from django.test import RequestFactory
 from django.test import TestCase, override_settings
 
+from menu.models import Category, Product
+
 from .forms import CheckoutForm
 from .models import Order, OrderItem, PaymentAttempt
 from .payment_gateway import (
@@ -563,3 +565,85 @@ class TochkaRequestConfigurationTests(TestCase):
     def test_api_request_refuses_to_send_bearer_token_over_http(self):
         with self.assertRaises(PaymentGatewayNotConfigured):
             TochkaPaymentGateway().get_payment_status('operation-123')
+
+
+class DeferredOnlinePaymentTests(TestCase):
+    def setUp(self):
+        user_model = get_user_model()
+        self.user = user_model.objects.create_user(username='buyer', password='unused')
+        self.order = Order.objects.create(
+            user=self.user,
+            customer_name='Buyer',
+            phone='+70000000000',
+            payment_method=Order.PaymentMethod.ONLINE,
+            total=Decimal('1250.00'),
+        )
+        self.client.force_login(self.user)
+
+    @override_settings(PAYMENT_GATEWAY='orders.tests.FakePaymentGateway')
+    def test_profile_shows_payment_button_only_after_order_confirmation(self):
+        response = self.client.get('/account/profile/')
+        retry_url = f'/order/{self.order.pk}/retry-payment/'
+        self.assertNotContains(response, retry_url)
+
+        self.order.status = Order.Status.CONFIRMED
+        self.order.save(update_fields=['status', 'updated_at'])
+        response = self.client.get('/account/profile/')
+
+        self.assertContains(response, retry_url)
+        self.assertContains(response, 'Оплатить заказ')
+
+    @override_settings(PAYMENT_GATEWAY='orders.tests.FakePaymentGateway')
+    def test_payment_endpoint_rejects_order_before_operator_confirmation(self):
+        attempt = PaymentAttempt.objects.create(
+            order=self.order,
+            provider='fake',
+            amount=self.order.total,
+            payment_url='https://pay.example.test/session/1',
+        )
+
+        with patch('orders.views.start_payment', return_value=attempt) as start:
+            response = self.client.post(f'/order/{self.order.pk}/retry-payment/')
+            self.assertEqual(response.status_code, 403)
+            start.assert_not_called()
+
+            self.order.status = Order.Status.CONFIRMED
+            self.order.save(update_fields=['status', 'updated_at'])
+            response = self.client.post(f'/order/{self.order.pk}/retry-payment/')
+
+        self.assertRedirects(
+            response,
+            attempt.payment_url,
+            fetch_redirect_response=False,
+        )
+        start.assert_called_once_with(self.order)
+
+    @override_settings(PAYMENT_GATEWAY='orders.tests.FakePaymentGateway')
+    def test_checkout_creates_online_order_without_starting_payment(self):
+        category = Category.objects.create(name='Тест', slug='test-category')
+        product = Product.objects.create(
+            category=category,
+            name='Тестовое блюдо',
+            slug='test-product',
+            price=Decimal('1250.00'),
+        )
+        self.client.post(f'/cart/add/{product.pk}/', {'quantity': 1})
+
+        with patch('orders.views.start_payment') as start:
+            response = self.client.post('/checkout/', {
+                'customer_name': self.order.customer_name,
+                'phone': self.order.phone,
+                'delivery_type': Order.DeliveryType.PICKUP,
+                'payment_method': Order.PaymentMethod.ONLINE,
+            })
+
+        new_order = Order.objects.exclude(pk=self.order.pk).get()
+        self.assertRedirects(
+            response,
+            f'/order/{new_order.pk}/success/',
+            fetch_redirect_response=False,
+        )
+        self.assertEqual(new_order.status, Order.Status.NEW)
+        self.assertEqual(new_order.payment_method, Order.PaymentMethod.ONLINE)
+        self.assertFalse(PaymentAttempt.objects.filter(order=new_order).exists())
+        start.assert_not_called()

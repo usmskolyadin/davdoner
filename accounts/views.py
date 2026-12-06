@@ -1,6 +1,9 @@
+from django.conf import settings
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import redirect, render
+
+from orders.payment_services import can_start_payment
 
 from .forms import RegisterForm
 
@@ -22,6 +25,10 @@ def register(request):
 @login_required
 def profile(request):
     orders = request.user.orders.prefetch_related('items').all()
+    for order in orders:
+        order.can_start_payment = can_start_payment(order)
     return render(request, 'accounts/profile.html', {
-        'orders': orders, 'meta_title': 'Личный кабинет — Dav Doner Club',
+        'orders': orders,
+        'online_payment_enabled': bool(settings.PAYMENT_GATEWAY),
+        'meta_title': 'Личный кабинет — Dav Doner Club',
     })

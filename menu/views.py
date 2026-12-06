@@ -1,7 +1,7 @@
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from django.shortcuts import get_object_or_404, render
 
-from .models import Category, Product
+from .models import Addon, Category, Product
 
 SORT_OPTIONS = {
     'default': ('order', 'name'),
@@ -66,7 +66,9 @@ def category_detail(request, slug):
 
 def product_detail(request, slug):
     product = get_object_or_404(
-        Product.objects.select_related('category').prefetch_related('addons'),
+        Product.objects.select_related('category').prefetch_related(
+            Prefetch('addons', queryset=Addon.objects.filter(is_active=True)),
+        ),
         slug=slug, is_active=True,
     )
     related = Product.objects.filter(

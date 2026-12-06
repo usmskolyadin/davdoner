@@ -30,7 +30,6 @@ class DeliverySettings(models.Model):
         help_text='Действует для заказов между минимальной суммой и порогом бесплатной доставки.',
     )
 
-    phone = models.CharField('Телефон кафе', max_length=32, default='+7 (495) 000-00-00')
     work_hours = models.CharField('Часы работы', max_length=120, default='Ежедневно, 10:00 – 23:00')
 
     preferred_time_enabled = models.BooleanField(

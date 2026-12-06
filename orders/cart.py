@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from django.conf import settings
+from django.db.models import Prefetch
 
 from menu.models import Addon, Product
 
@@ -25,7 +26,17 @@ class Cart:
         self.session.modified = True
 
     def add(self, product, quantity=1, addon_ids=None):
-        addon_ids = sorted(int(a) for a in (addon_ids or []))
+        requested_addon_ids = {
+            int(addon_id)
+            for addon_id in (addon_ids or [])
+            if str(addon_id).isdecimal()
+        }
+        addon_ids = sorted(
+            product.addons.filter(
+                pk__in=requested_addon_ids,
+                is_active=True,
+            ).values_list('pk', flat=True),
+        )
         key = _make_key(product.id, addon_ids)
         if key in self.cart:
             self.cart[key]['quantity'] += quantity
@@ -60,18 +71,18 @@ class Cart:
 
     def __iter__(self):
         product_ids = {item['product_id'] for item in self.cart.values()}
-        products = Product.objects.select_related('category').filter(id__in=product_ids)
+        products = Product.objects.select_related('category').filter(
+            id__in=product_ids,
+        ).prefetch_related(
+            Prefetch('addons', queryset=Addon.objects.filter(is_active=True)),
+        )
         products_map = {p.id: p for p in products}
-
-        addon_ids = set()
-        for item in self.cart.values():
-            addon_ids.update(item['addon_ids'])
-        addons_map = {a.id: a for a in Addon.objects.filter(id__in=addon_ids)}
 
         for key, item in self.cart.items():
             product = products_map.get(item['product_id'])
             if product is None:
                 continue
+            addons_map = {addon.pk: addon for addon in product.addons.all()}
             addons = [addons_map[a] for a in item['addon_ids'] if a in addons_map]
             addons_price = sum((a.price for a in addons), Decimal('0'))
             unit_price = product.price + addons_price

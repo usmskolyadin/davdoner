@@ -20,7 +20,12 @@ from .payment_gateway import (
     PaymentGatewayNotConfigured,
     get_payment_gateway,
 )
-from .payment_services import apply_payment_notification, reconcile_payment, start_payment
+from .payment_services import (
+    apply_payment_notification,
+    can_start_payment,
+    reconcile_payment,
+    start_payment,
+)
 from .services import calculate_delivery, distance_to_cafe_km, is_within_delivery_zone
 
 logger = logging.getLogger(__name__)
@@ -176,19 +181,11 @@ def checkout(request):
                 order = _create_order_from_checkout(form, request, cart, delivery_cost)
                 cart.clear()
                 if order.payment_method == Order.PaymentMethod.ONLINE:
-                    try:
-                        attempt = start_payment(
-                            order,
-                        )
-                    except PaymentGatewayError:
-                        logger.warning('Could not start payment for order %s', order.pk)
-                        messages.error(
-                            request,
-                            'Не удалось открыть оплату. Заказ сохранён; попробуйте начать оплату '
-                            'со страницы заказа позже.',
-                        )
-                        return redirect('orders:success', pk=order.pk)
-                    return redirect(attempt.payment_url)
+                    messages.success(
+                        request,
+                        'Заказ принят. После подтверждения оператором кнопка оплаты появится '
+                        'в личном кабинете.',
+                    )
                 return redirect('orders:success', pk=order.pk)
     else:
         initial = {}
@@ -223,14 +220,7 @@ def order_success(request, pk):
     return render(request, 'orders/success.html', {
         'order': order,
         'online_payment_enabled': bool(getattr(settings, 'PAYMENT_GATEWAY', '')),
-        'can_manage_payment': (
-            order.payment_method == Order.PaymentMethod.ONLINE
-            and order.payment_status in {
-                Order.PaymentStatus.PENDING,
-                Order.PaymentStatus.FAILED,
-                Order.PaymentStatus.CANCELLED,
-            }
-        ),
+        'can_manage_payment': can_start_payment(order),
         'meta_title': 'Заказ оформлен — Dav Doner Club',
     })
 
@@ -240,6 +230,8 @@ def retry_payment(request, pk):
     order = get_object_or_404(Order, pk=pk)
     if not _can_access_order(request, order):
         return HttpResponse(status=404)
+    if order.status != Order.Status.CONFIRMED:
+        return HttpResponse(status=403)
     if order.payment_method != Order.PaymentMethod.ONLINE:
         return HttpResponse(status=400)
     if order.payment_status == Order.PaymentStatus.PAID:

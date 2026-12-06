@@ -1,4 +1,6 @@
+from django import forms
 from django.contrib import admin
+from django.core.exceptions import ValidationError
 from django.utils.html import format_html
 
 from .models import DeliverySettings, Order, OrderItem, PaymentAttempt
@@ -36,8 +38,28 @@ class PaymentAttemptInline(admin.TabularInline):
         return False
 
 
+class OrderAdminForm(forms.ModelForm):
+    def clean_payment_status(self):
+        payment_status = self.cleaned_data['payment_status']
+        if (
+            self.instance.pk
+            and self.instance.payment_method != Order.PaymentMethod.ONLINE
+            and payment_status not in {
+                Order.PaymentStatus.PENDING,
+                Order.PaymentStatus.PAID,
+            }
+        ):
+            raise ValidationError('Для оплаты при получении можно выбрать только «Ожидает оплаты» или «Оплачен».')
+        return payment_status
+
+    class Meta:
+        model = Order
+        fields = '__all__'
+
+
 @admin.register(Order)
 class OrderAdmin(admin.ModelAdmin):
+    form = OrderAdminForm
     list_display = (
         'id', 'created_at', 'customer_name', 'phone', 'delivery_type_display',
         'total', 'status_badge', 'payment_status',
@@ -61,6 +83,12 @@ class OrderAdmin(admin.ModelAdmin):
     )
     inlines = [OrderItemInline, PaymentAttemptInline]
     list_per_page = 40
+
+    def get_readonly_fields(self, request, obj=None):
+        readonly_fields = super().get_readonly_fields(request, obj)
+        if obj and obj.payment_method != Order.PaymentMethod.ONLINE:
+            return tuple(field for field in readonly_fields if field != 'payment_status')
+        return readonly_fields
 
     @admin.display(description='Получение')
     def delivery_type_display(self, obj):
@@ -91,9 +119,7 @@ class DeliverySettingsAdmin(admin.ModelAdmin):
                 'free_delivery_threshold', 'paid_delivery_cost',
             ),
         }),
-        ('Контакты и режим работы', {
-            'fields': ('phone', 'work_hours'),
-        }),
+        ('Режим работы', {'fields': ('work_hours',)}),
         ('Оформление заказа', {
             'fields': ('preferred_time_enabled',),
         }),
