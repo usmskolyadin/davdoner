@@ -27,20 +27,21 @@
         <span class="icon-btn__label">Корзина</span>
         {% if header_cart_count %}<span class="cart-badge" data-cart-badge>{{ header_cart_count }}</span>{% endif %}
       </a>
-      <button type="button" class="icon-btn icon-btn--burger" aria-label="Меню" data-menu-toggle>
+      <button type="button" class="icon-btn icon-btn--burger" aria-label="Развернуть список категорий"
+              aria-controls="header-categories" aria-expanded="false" data-menu-toggle>
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><line x1="4" y1="7" x2="20" y2="7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4" y1="12" x2="20" y2="12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="4" y1="17" x2="20" y2="17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       </button>
     </div>
   </div>
 
-  <nav class="category-nav" data-category-nav aria-label="Категории меню">
+  <nav class="category-nav" id="header-categories" data-category-nav aria-label="Категории меню">
     <div class="container category-nav__scroll">
-      <a href="{% url 'menu:catalog' %}" class="category-pill {% if not active_category %}is-active{% endif %}">
-        <span class="category-pill__icon">☰</span> Всё меню
+      <a href="{% url 'menu:catalog' %}" class="category-pill {% if not active_category %}is-active{% endif %}"{% if request.resolver_match.view_name == 'menu:catalog' and not active_category %} aria-current="page"{% endif %}>
+        <span class="category-pill__icon" aria-hidden="true">☰</span> Всё меню
       </a>
       {% for cat in nav_categories %}
-      <a href="{{ cat.get_absolute_url }}" class="category-pill {% if active_category.slug == cat.slug %}is-active{% endif %}">
-        <span class="category-pill__icon">{{ cat.icon|default:'🍽' }}</span> {{ cat.name }}
+      <a href="{{ cat.get_absolute_url }}" class="category-pill {% if active_category.slug == cat.slug %}is-active{% endif %}"{% if active_category.slug == cat.slug %} aria-current="page"{% endif %}>
+        <span class="category-pill__icon" aria-hidden="true">{{ cat.icon|default:'🍽' }}</span> {{ cat.name }}
       </a>
       {% endfor %}
     </div>

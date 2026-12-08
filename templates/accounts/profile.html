@@ -1,20 +1,41 @@
 {% extends 'base.html' %}
 {% block content %}
 <section class="section">
-  <div class="container">
-    <div class="section__head">
-      <h1>Личный кабинет</h1>
-      <form action="{% url 'accounts:logout' %}" method="post">{% csrf_token %}<button type="submit" class="link-arrow">Выйти</button></form>
+  <div class="container account">
+    <div class="account__header">
+      <div>
+        <h1>Личный кабинет</h1>
+        <p>{{ user.first_name|default:user.username }} <span class="account__username">@{{ user.username }}</span></p>
+      </div>
+      <form action="{% url 'accounts:logout' %}" method="post">
+        {% csrf_token %}
+        <button type="submit" class="btn btn--outline">Выйти</button>
+      </form>
     </div>
-    <p>Здравствуйте, {{ user.first_name|default:user.username }}!</p>
 
-    <h2 class="profile-orders-title">Мои заказы</h2>
-    {% if not orders %}
+    <div class="account__grid">
+      <section class="account__contacts" aria-labelledby="profile-contacts">
+        <h2 id="profile-contacts">Контактные данные</h2>
+        <p class="hint">Подставляются при оформлении следующего заказа.</p>
+        <form method="post" class="account__form">
+          {% csrf_token %}
+          {% include 'accounts/fields.html' %}
+          <button type="submit" class="btn btn--primary btn--block">Сохранить</button>
+        </form>
+        <div class="account__links">
+          <a href="{% url 'accounts:password_change' %}">Сменить пароль</a>
+          <a href="mailto:karapetyan6809@mail.ru?subject=Запрос%20на%20удаление%20аккаунта">Запросить удаление аккаунта</a>
+        </div>
+      </section>
+
+      <section class="account__orders" aria-labelledby="profile-orders">
+    <h2 id="profile-orders">Мои заказы</h2>
+    {% if not order_page %}
       <p class="empty-state">Пока нет ни одного заказа. <a href="{% url 'menu:catalog' %}">Выбрать блюда</a></p>
     {% else %}
       <div class="order-history">
-        {% for order in orders %}
-        <div class="order-history__item">
+        {% for order in order_page %}
+        <article class="order-history__item">
           <div class="order-history__head">
             <strong>Заказ №{{ order.pk }}</strong>
             <span class="badge badge--status">{{ order.get_status_display }}</span>
@@ -23,25 +44,39 @@
             {% endif %}
             <span class="order-history__date">{{ order.created_at|date:"d.m.Y H:i" }}</span>
           </div>
-          <div>Оплата: {{ order.get_payment_method_display }}</div>
+          <div class="hint">{{ order.get_delivery_type_display }} · {{ order.get_payment_method_display }}</div>
           <ul>
             {% for item in order.items.all %}
-              <li>{{ item.product_name }} × {{ item.quantity }} — {{ item.line_total|floatformat:0 }} ₽</li>
+              <li>{{ item.product_name }} × {{ item.quantity }} — {{ item.line_total|floatformat:"-2" }} ₽</li>
             {% endfor %}
           </ul>
-          <div class="order-history__total">Итого: {{ order.total|floatformat:0 }} ₽</div>
+          <div class="account__order-bottom">
+            <a href="{% url 'orders:success' order.pk %}">Детали заказа</a>
+            <strong>{{ order.total|floatformat:"-2" }} ₽</strong>
+          </div>
           {% if order.can_start_payment %}
             <form action="{% url 'orders:retry_payment' order.pk %}" method="post">
               {% csrf_token %}
               <button type="submit" class="btn btn--primary">Оплатить заказ</button>
             </form>
-          {% elif order.payment_method == 'online' and order.status != 'confirmed' and order.payment_status == 'pending' %}
-            <p class="hint">Оплатить онлайн можно будет после подтверждения заказа оператором.</p>
+          {% elif order.payment_method == 'online' and order.status == 'new' and order.payment_status == 'pending' %}
+            <p class="hint">Оператор позвонит для подтверждения. После звонка здесь появится кнопка оплаты.</p>
+          {% elif order.status == 'confirmed' and order.payment_status == 'paid' %}
+            <p class="hint">Оплата подтверждена. Кафе может начать готовить заказ.</p>
           {% endif %}
-        </div>
+        </article>
         {% endfor %}
       </div>
     {% endif %}
+    {% if order_page.has_other_pages %}
+      <nav class="account__pagination" aria-label="Страницы истории заказов">
+        {% if order_page.has_previous %}<a href="?page={{ order_page.previous_page_number }}#profile-orders">← Назад</a>{% endif %}
+        <span>Страница {{ order_page.number }} из {{ order_page.paginator.num_pages }}</span>
+        {% if order_page.has_next %}<a href="?page={{ order_page.next_page_number }}#profile-orders">Далее →</a>{% endif %}
+      </nav>
+    {% endif %}
+      </section>
+    </div>
   </div>
 </section>
 {% endblock %}

@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load l10n %}
 {% block content %}
 <section class="section">
   <div class="container">
@@ -6,15 +7,16 @@
 
     <form method="post" class="checkout-layout" novalidate
           data-checkout-form
-          data-items-total="{{ cart.items_total }}"
-          data-min-order="{{ delivery_settings.min_order_amount }}"
-          data-free-threshold="{{ delivery_settings.free_delivery_threshold }}"
-          data-paid-cost="{{ delivery_settings.paid_delivery_cost }}">
+          data-items-total="{{ cart.items_total|unlocalize }}"
+          data-min-order="{{ delivery_settings.min_order_amount|unlocalize }}"
+          data-free-threshold="{{ delivery_settings.free_delivery_threshold|unlocalize }}"
+          data-paid-cost="{{ delivery_settings.paid_delivery_cost|unlocalize }}">
       {% csrf_token %}
-      <input type="hidden" name="distance_km" data-distance-input>
+      {{ form.distance_km }}
 
       <div class="checkout-form">
-        {% if form.non_field_errors %}<p class="form-error">{{ form.non_field_errors }}</p>{% endif %}
+        {% if form.non_field_errors %}<div class="form-error">{{ form.non_field_errors }}</div>{% endif %}
+        {{ form.distance_km.errors }}
 
         <div class="form-section">
           <h2>1. Способ получения</h2>
@@ -31,10 +33,11 @@
             {{ form.address }}
             {% if form.address.errors %}<p class="field-error">{{ form.address.errors.0 }}</p>{% endif %}
           </div>
-          <button type="button" class="btn btn--outline btn--sm" data-check-zone>
+          <button type="button" class="btn btn--outline btn--sm" data-check-zone data-zone-url="{% url 'orders:check_zone' %}">
             📍 Проверить адрес по геолокации
           </button>
-          <p class="zone-result" data-zone-result></p>
+          <p class="hint">Координаты используются для расчёта расстояния до кафе. Адрес можно указать вручную.</p>
+          <p class="zone-result" data-zone-result aria-live="polite"></p>
         </div>
 
         <div class="form-section">
@@ -81,15 +84,7 @@
 
         <div class="form-section">
           <h2>5. Оплата</h2>
-          <div class="radio-row">
-            {% for radio in form.payment_method %}
-              <label class="radio-pill">{{ radio.tag }} {{ radio.choice_label }}</label>
-            {% endfor %}
-          </div>
-          {% if form.payment_method.errors %}<p class="field-error">{{ form.payment_method.errors.0 }}</p>{% endif %}
-          {% if not online_payment_enabled %}
-            <p class="hint">Онлайн-оплата временно недоступна. Выберите оплату при получении.</p>
-          {% endif %}
+          <p>Оператор позвонит и подтвердит заказ. После звонка кнопка онлайн-оплаты появится в личном кабинете. Кафе начнёт готовить после подтверждения оплаты банком.</p>
         </div>
       </div>
 
@@ -97,20 +92,28 @@
         <h3>Ваш заказ</h3>
         <ul class="checkout-summary__list">
           {% for row in cart %}
-          <li><span>{{ row.product.name }} × {{ row.quantity }}</span><span>{{ row.line_total|floatformat:0 }} ₽</span></li>
+          <li><span>{{ row.product.name }} × {{ row.quantity }}</span><span>{{ row.line_total|floatformat:"-2" }} ₽</span></li>
           {% endfor %}
         </ul>
         <div class="cart-summary__row">
-          <span>Товары</span><span data-sum-items>{{ cart.items_total|floatformat:0 }} ₽</span>
+          <span>Товары</span><span data-sum-items>{{ cart.items_total|floatformat:"-2" }} ₽</span>
         </div>
         <div class="cart-summary__row">
-          <span>Доставка</span><span data-sum-delivery>{{ delivery_cost|floatformat:0 }} ₽</span>
+          <span>Доставка</span><span data-sum-delivery>{{ delivery_cost|floatformat:"-2" }} ₽</span>
         </div>
         <div class="cart-summary__row cart-summary__row--total">
-          <span>Итого</span><span data-sum-total>{{ cart.items_total|add:delivery_cost|floatformat:0 }} ₽</span>
+          <span>Итого</span><span data-sum-total>{{ checkout_total|floatformat:"-2" }} ₽</span>
         </div>
         <p class="delivery-note" data-delivery-message>{{ delivery_message }}</p>
-        <button type="submit" class="btn btn--primary btn--lg btn--block">Подтвердить заказ</button>
+        <div class="legal-options">
+          <div class="legal-option">
+            {{ form.accept_offer }}
+            <label for="{{ form.accept_offer.id_for_label }}">Принимаю условия <a href="{% url 'pages:offer' %}" target="_blank" rel="noopener">публичной оферты</a></label>
+            {{ form.accept_offer.errors }}
+          </div>
+          <a class="legal-option__policy" href="{% url 'pages:privacy' %}" target="_blank" rel="noopener">Как обрабатываются данные заказа</a>
+        </div>
+        <button type="submit" class="btn btn--primary btn--lg btn--block">Отправить заказ</button>
       </aside>
     </form>
   </div>

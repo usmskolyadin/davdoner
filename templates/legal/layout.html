@@ -1,0 +1,10 @@
+{% extends 'base.html' %}
+{% block content %}
+<section class="section">
+  <article class="container legal-document">
+    <h1>{{ document_title }}</h1>
+    <p class="hint">Редакция {{ document_version }} от {{ document_date }}</p>
+    {% block document %}{% endblock %}
+  </article>
+</section>
+{% endblock %}

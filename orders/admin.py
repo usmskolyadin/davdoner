@@ -39,6 +39,17 @@ class PaymentAttemptInline(admin.TabularInline):
 
 
 class OrderAdminForm(forms.ModelForm):
+    def clean_status(self):
+        status = self.cleaned_data['status']
+        if (
+            self.instance.payment_method == Order.PaymentMethod.ONLINE
+            and status in {Order.Status.COOKING, Order.Status.ON_THE_WAY, Order.Status.COMPLETED}
+            and status != self.instance.status
+            and self.instance.payment_status != Order.PaymentStatus.PAID
+        ):
+            raise ValidationError('Дождитесь подтверждения оплаты банком, прежде чем передавать заказ в готовку или выдачу.')
+        return status
+
     def clean_payment_status(self):
         payment_status = self.cleaned_data['payment_status']
         if (
@@ -73,6 +84,7 @@ class OrderAdmin(admin.ModelAdmin):
         'payment_method', 'payment_status', 'created_at', 'updated_at',
     )
     fields = (
+        'user',
         ('customer_name', 'customer_email', 'phone'),
         ('delivery_type', 'address', 'distance_km'),
         ('comment', 'preferred_time'),
@@ -89,6 +101,16 @@ class OrderAdmin(admin.ModelAdmin):
         if obj and obj.payment_method != Order.PaymentMethod.ONLINE:
             return tuple(field for field in readonly_fields if field != 'payment_status')
         return readonly_fields
+
+    def get_queryset(self, request):
+        queryset = super().get_queryset(request)
+        if request.method == 'POST' and request.resolver_match.url_name == 'orders_order_change':
+            return queryset.select_for_update()
+        return queryset
+
+    def save_model(self, request, obj, form, change):
+        if form.changed_data:
+            obj.save(update_fields=[*form.changed_data, 'updated_at'])
 
     @admin.display(description='Получение')
     def delivery_type_display(self, obj):

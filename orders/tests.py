@@ -13,10 +13,10 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import RequestFactory
 from django.test import TestCase, override_settings
+from django.urls import reverse
 
-from menu.models import Category, Product
+from menu.models import Addon, Category, Product
 
-from .forms import CheckoutForm
 from .models import Order, OrderItem, PaymentAttempt
 from .payment_gateway import (
     InvalidPaymentNotification,
@@ -79,19 +79,13 @@ class PaymentPreparationTests(TestCase):
         self.order = Order.objects.create(
             customer_name='Test',
             phone='+70000000000',
+            status=Order.Status.CONFIRMED,
             payment_method=Order.PaymentMethod.ONLINE,
             total=Decimal('1250.00'),
         )
         FakePaymentGateway.create_calls = 0
         FakePaymentGateway.create_error = None
         FakePaymentGateway.status_snapshot = None
-
-    @override_settings(PAYMENT_GATEWAY='')
-    def test_online_payment_choice_is_hidden_until_gateway_is_configured(self):
-        form = CheckoutForm()
-        choices = dict(form.fields['payment_method'].choices)
-
-        self.assertNotIn(Order.PaymentMethod.ONLINE, choices)
 
     @override_settings(PAYMENT_GATEWAY='orders.tests.FakePaymentGateway')
     def test_repeated_start_reuses_the_pending_payment_attempt(self):
@@ -580,6 +574,83 @@ class DeferredOnlinePaymentTests(TestCase):
         )
         self.client.force_login(self.user)
 
+    def test_operator_can_start_cooking_only_after_bank_confirms_payment(self):
+        admin = get_user_model().objects.create_superuser(username='operator', password='unused')
+        self.client.force_login(admin)
+        url = reverse('admin:orders_order_change', args=[self.order.pk])
+        inline_data = {
+            f'{prefix}-{key}': '0'
+            for prefix in ('items', 'payment_attempts')
+            for key in ('TOTAL_FORMS', 'INITIAL_FORMS')
+        }
+
+        response = self.client.post(url, {'status': Order.Status.CONFIRMED, **inline_data})
+        self.assertEqual(response.status_code, 302)
+        response = self.client.post(url, {'status': Order.Status.COOKING, **inline_data})
+        self.assertIn('status', response.context['adminform'].form.errors)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.CONFIRMED)
+
+        attempt = PaymentAttempt.objects.create(order=self.order, provider='fake', amount=self.order.total)
+        apply_payment_notification('fake', PaymentNotification(
+            provider_payment_id='bank-payment',
+            merchant_reference=attempt.idempotency_key,
+            amount=self.order.total,
+            currency='RUB',
+            status=PaymentAttempt.Status.PAID,
+        ))
+        response = self.client.post(url, {
+            'status': Order.Status.COOKING,
+            **inline_data,
+            'payment_attempts-TOTAL_FORMS': '1',
+            'payment_attempts-INITIAL_FORMS': '1',
+            'payment_attempts-0-id': str(attempt.pk),
+        })
+        self.assertEqual(response.status_code, 302)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.COOKING)
+        self.assertEqual(self.order.payment_status, Order.PaymentStatus.PAID)
+
+    @override_settings(PAYMENT_GATEWAY='orders.tests.FakePaymentGateway')
+    def test_guest_cart_survives_login_registration_and_logout(self):
+        category = Category.objects.create(name='Меню', slug='flow-menu')
+        product = Product.objects.create(category=category, name='Донер', slug='flow-doner', price=300)
+        addon = Addon.objects.create(name='Сыр', price=50)
+        product.addons.add(addon)
+        self.client.logout()
+        self.client.post(reverse('orders:add', args=[product.pk]), {
+            'quantity': 2, 'addon_ids': [addon.pk],
+        })
+        checkout = reverse('orders:checkout')
+        login = reverse('accounts:login')
+        register = reverse('accounts:register')
+        self.assertRedirects(self.client.get(checkout), f'{login}?next={checkout}')
+        self.assertRedirects(self.client.post(checkout, {'accept_offer': 'on'}), f'{login}?next={checkout}')
+        self.assertContains(self.client.get(login, {'next': checkout}), f'{register}?next={checkout}')
+
+        response = self.client.post(register, {
+            'next': checkout, 'first_name': 'Покупатель', 'username': 'newbuyer',
+            'phone': '+79000000000', 'password1': 'R4ndom-registration-password',
+            'password2': 'R4ndom-registration-password', 'accept_terms': 'on', 'consent': 'on',
+        }, follow=True)
+        self.assertEqual(response.redirect_chain, [(checkout, 302)])
+        self.assertEqual(response.context['cart'].total_quantity, 2)
+        self.assertEqual(response.context['cart'].items_total, Decimal('700'))
+
+        self.client.post(reverse('accounts:logout'))
+        response = self.client.post(login, {
+            'next': checkout, 'username': self.user.username, 'password': 'unused',
+        }, follow=True)
+        self.assertEqual(response.redirect_chain, [(checkout, 302)])
+        self.assertEqual(response.context['cart'].total_quantity, 2)
+        self.assertEqual(list(response.context['cart'])[0]['addons'], [addon])
+
+        with override_settings(PAYMENT_GATEWAY=''):
+            response = self.client.post(checkout, {'accept_offer': 'on'}, follow=True)
+            self.assertEqual(response.redirect_chain, [(reverse('orders:cart'), 302)])
+            self.assertEqual(response.context['cart'].total_quantity, 2)
+        self.assertEqual(Order.objects.count(), 1)
+
     @override_settings(PAYMENT_GATEWAY='orders.tests.FakePaymentGateway')
     def test_profile_shows_payment_button_only_after_order_confirmation(self):
         response = self.client.get('/account/profile/')
@@ -625,17 +696,23 @@ class DeferredOnlinePaymentTests(TestCase):
             category=category,
             name='Тестовое блюдо',
             slug='test-product',
-            price=Decimal('1250.00'),
+            price=Decimal('1250.50'),
         )
         self.client.post(f'/cart/add/{product.pk}/', {'quantity': 1})
 
+        checkout_data = {
+            'customer_name': self.order.customer_name,
+            'phone': self.order.phone,
+            'delivery_type': Order.DeliveryType.PICKUP,
+            'payment_method': Order.PaymentMethod.CASH,
+        }
+        response = self.client.post('/checkout/', checkout_data)
+        self.assertIn('accept_offer', response.context['form'].errors)
+        self.assertEqual(response.context['checkout_total'], Decimal('1250.50'))
+        self.assertEqual(Order.objects.count(), 1)
+
         with patch('orders.views.start_payment') as start:
-            response = self.client.post('/checkout/', {
-                'customer_name': self.order.customer_name,
-                'phone': self.order.phone,
-                'delivery_type': Order.DeliveryType.PICKUP,
-                'payment_method': Order.PaymentMethod.ONLINE,
-            })
+            response = self.client.post('/checkout/', {**checkout_data, 'accept_offer': 'on'})
 
         new_order = Order.objects.exclude(pk=self.order.pk).get()
         self.assertRedirects(
@@ -644,6 +721,9 @@ class DeferredOnlinePaymentTests(TestCase):
             fetch_redirect_response=False,
         )
         self.assertEqual(new_order.status, Order.Status.NEW)
+        self.assertEqual(new_order.user, self.user)
         self.assertEqual(new_order.payment_method, Order.PaymentMethod.ONLINE)
+        self.assertEqual(new_order.total, Decimal('1250.50'))
+        self.assertTrue(new_order.offer_version)
         self.assertFalse(PaymentAttempt.objects.filter(order=new_order).exists())
         start.assert_not_called()

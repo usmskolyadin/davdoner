@@ -1,15 +1,19 @@
 import logging
+from math import isfinite
 
 from django.contrib import messages
+from django.contrib.auth.decorators import login_required
 from django.conf import settings
 from django.db import transaction
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
 from menu.models import Product
+from pages.legal import OFFER_VERSION
 
 from .cart import Cart
 from .forms import CheckoutForm
@@ -35,13 +39,6 @@ def _is_ajax(request):
     return request.headers.get('x-requested-with') == 'XMLHttpRequest'
 
 
-def _remember_order_for_guest(request, order):
-    if order.user_id:
-        return
-    order_ids = request.session.get('guest_order_ids', [])
-    request.session['guest_order_ids'] = (order_ids + [order.pk])[-20:]
-
-
 def _can_access_order(request, order):
     if order.user_id:
         return request.user.is_authenticated and request.user.pk == order.user_id
@@ -50,12 +47,13 @@ def _can_access_order(request, order):
 
 def _create_order_from_checkout(form, request, cart, delivery_cost):
     order = form.save(commit=False)
-    if request.user.is_authenticated:
-        order.user = request.user
+    order.user = request.user
+    order.payment_method = Order.PaymentMethod.ONLINE
     order.items_total = cart.items_total
     order.delivery_cost = delivery_cost
     order.total = cart.items_total + delivery_cost
-    order.distance_km = request.POST.get('distance_km') or None
+    order.distance_km = form.cleaned_data['distance_km']
+    order.offer_version = OFFER_VERSION
 
     with transaction.atomic():
         order.save()
@@ -73,7 +71,6 @@ def _create_order_from_checkout(form, request, cart, delivery_cost):
             )
             for row in cart
         ])
-    _remember_order_for_guest(request, order)
     return order
 
 
@@ -142,6 +139,8 @@ def check_delivery_zone(request):
         lon = float(request.POST.get('lon'))
     except (TypeError, ValueError):
         return JsonResponse({'ok': False, 'error': 'Не удалось определить координаты.'}, status=400)
+    if not (isfinite(lat) and isfinite(lon) and -90 <= lat <= 90 and -180 <= lon <= 180):
+        return JsonResponse({'ok': False, 'error': 'Координаты вне допустимого диапазона.'}, status=400)
 
     distance = distance_to_cafe_km(lat, lon)
     within_zone = is_within_delivery_zone(distance)
@@ -160,11 +159,16 @@ def check_delivery_zone(request):
     })
 
 
+@never_cache
+@login_required
 def checkout(request):
     cart = Cart(request)
     if cart.is_empty:
         messages.info(request, 'Ваша корзина пуста — добавьте блюда перед оформлением заказа.')
         return redirect('menu:catalog')
+    if not settings.PAYMENT_GATEWAY:
+        messages.error(request, 'Онлайн-оплата временно недоступна. Корзина сохранена. Попробуйте оформить заказ позже.')
+        return redirect('orders:cart')
 
     settings_obj = DeliverySettings.load()
 
@@ -180,56 +184,51 @@ def checkout(request):
             else:
                 order = _create_order_from_checkout(form, request, cart, delivery_cost)
                 cart.clear()
-                if order.payment_method == Order.PaymentMethod.ONLINE:
-                    messages.success(
-                        request,
-                        'Заказ принят. После подтверждения оператором кнопка оплаты появится '
-                        'в личном кабинете.',
-                    )
                 return redirect('orders:success', pk=order.pk)
     else:
         initial = {}
         if request.user.is_authenticated:
             initial['customer_name'] = request.user.get_full_name() or request.user.username
-            initial['customer_email'] = request.user.email
+            if settings.TOCHKA_FISCALIZATION_ENABLED:
+                initial['customer_email'] = request.user.email
             profile = getattr(request.user, 'profile', None)
             if profile:
                 initial['phone'] = profile.phone
                 initial['address'] = profile.default_address
         form = CheckoutForm(initial=initial)
 
-    delivery_cost, can_deliver, delivery_message = calculate_delivery(cart.items_total, 'delivery')
+    delivery_type = form['delivery_type'].value() or Order.DeliveryType.DELIVERY
+    delivery_cost, _, delivery_message = calculate_delivery(cart.items_total, delivery_type)
 
     context = {
         'cart': cart,
         'form': form,
         'delivery_settings': settings_obj,
         'delivery_cost': delivery_cost,
+        'checkout_total': cart.items_total + delivery_cost,
         'delivery_message': delivery_message,
-        'online_payment_enabled': bool(getattr(settings, 'PAYMENT_GATEWAY', '')),
         'fiscalization_enabled': settings.TOCHKA_FISCALIZATION_ENABLED,
         'meta_title': 'Оформление заказа — Dav Doner Club',
     }
     return render(request, 'orders/checkout.html', context)
 
 
+@never_cache
 def order_success(request, pk):
     order = get_object_or_404(Order, pk=pk)
     if not _can_access_order(request, order):
         return HttpResponse(status=404)
     return render(request, 'orders/success.html', {
         'order': order,
-        'online_payment_enabled': bool(getattr(settings, 'PAYMENT_GATEWAY', '')),
-        'can_manage_payment': can_start_payment(order),
-        'meta_title': 'Заказ оформлен — Dav Doner Club',
+        'can_manage_payment': bool(order.user_id and can_start_payment(order)),
+        'meta_title': f'Заказ №{order.pk} — Dav Doner Club',
     })
 
 
 @require_POST
+@login_required
 def retry_payment(request, pk):
-    order = get_object_or_404(Order, pk=pk)
-    if not _can_access_order(request, order):
-        return HttpResponse(status=404)
+    order = get_object_or_404(Order, pk=pk, user=request.user)
     if order.status != Order.Status.CONFIRMED:
         return HttpResponse(status=403)
     if order.payment_method != Order.PaymentMethod.ONLINE:

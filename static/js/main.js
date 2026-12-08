@@ -1,6 +1,29 @@
 (function () {
   'use strict';
 
+  const cookieNotice = document.querySelector('#cookie-notice');
+  const openNotice = document.querySelector('[data-open-cookie-notice]');
+  if (cookieNotice && openNotice) {
+    const cookieName = 'davdoner_cookie_notice';
+    let openedFromFooter = false;
+    cookieNotice.hidden = document.cookie.split('; ').includes(cookieName + '=1');
+
+    openNotice.addEventListener('click', function (event) {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      openedFromFooter = true;
+      cookieNotice.hidden = false;
+      cookieNotice.focus();
+    });
+    cookieNotice.querySelector('[data-dismiss-cookie-notice]').addEventListener('click', function () {
+      const secure = location.protocol === 'https:' ? '; Secure' : '';
+      document.cookie = cookieName + '=1; Max-Age=15552000; Path=/; SameSite=Lax' + secure;
+      cookieNotice.hidden = true;
+      if (openedFromFooter) openNotice.focus();
+      openedFromFooter = false;
+    });
+  }
+
   function csrfToken() {
     const match = document.cookie.match(/csrftoken=([^;]+)/);
     return match ? match[1] : '';
@@ -10,8 +33,20 @@
   const menuToggle = document.querySelector('[data-menu-toggle]');
   const categoryNav = document.querySelector('[data-category-nav]');
   if (menuToggle && categoryNav) {
+    function setCategoryMenuExpanded(expanded) {
+      categoryNav.classList.toggle('is-open', expanded);
+      menuToggle.setAttribute('aria-expanded', String(expanded));
+      menuToggle.setAttribute('aria-label', expanded ? 'Свернуть список категорий' : 'Развернуть список категорий');
+    }
+
     menuToggle.addEventListener('click', function () {
-      categoryNav.classList.toggle('is-open');
+      setCategoryMenuExpanded(!categoryNav.classList.contains('is-open'));
+    });
+    categoryNav.closest('header').addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && categoryNav.classList.contains('is-open')) {
+        setCategoryMenuExpanded(false);
+        menuToggle.focus();
+      }
     });
   }
 
@@ -145,6 +180,7 @@
     const sumDelivery = checkoutForm.querySelector('[data-sum-delivery]');
     const sumTotal = checkoutForm.querySelector('[data-sum-total]');
     const deliveryMessage = checkoutForm.querySelector('[data-delivery-message]');
+    const formatPrice = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
 
     function currentType() {
       const checked = checkoutForm.querySelector('input[name=delivery_type]:checked');
@@ -159,16 +195,16 @@
       let message = 'Самовывоз бесплатный.';
       if (isDelivery) {
         if (itemsTotal < minOrder) {
-          message = `Минимальная сумма заказа для доставки — ${minOrder.toFixed(0)} ₽. Добавьте в корзину ещё на ${(minOrder - itemsTotal).toFixed(0)} ₽ или выберите самовывоз.`;
+          message = `Минимальная сумма заказа для доставки — ${formatPrice.format(minOrder)} ₽. Добавьте в корзину ещё на ${formatPrice.format(minOrder - itemsTotal)} ₽ или выберите самовывоз.`;
         } else if (itemsTotal >= freeThreshold) {
           message = 'Доставка бесплатная!';
         } else {
           cost = paidCost;
-          message = `Добавьте ещё на ${(freeThreshold - itemsTotal).toFixed(0)} ₽ до бесплатной доставки.`;
+          message = `Добавьте ещё на ${formatPrice.format(freeThreshold - itemsTotal)} ₽ до бесплатной доставки.`;
         }
       }
-      if (sumDelivery) sumDelivery.textContent = cost.toFixed(0) + ' ₽';
-      if (sumTotal) sumTotal.textContent = (itemsTotal + cost).toFixed(0) + ' ₽';
+      if (sumDelivery) sumDelivery.textContent = formatPrice.format(cost) + ' ₽';
+      if (sumTotal) sumTotal.textContent = formatPrice.format(itemsTotal + cost) + ' ₽';
       if (deliveryMessage) deliveryMessage.textContent = message;
     }
 
@@ -191,7 +227,7 @@
           const formData = new FormData();
           formData.append('lat', position.coords.latitude);
           formData.append('lon', position.coords.longitude);
-          fetch('/cart/check-zone/', {
+          fetch(checkZoneBtn.dataset.zoneUrl, {
             method: 'POST', body: formData,
             headers: { 'X-Requested-With': 'XMLHttpRequest', 'X-CSRFToken': csrfToken() },
           })
@@ -200,7 +236,7 @@
               if (data.ok) {
                 zoneResult.textContent = data.message;
                 zoneResult.classList.toggle('field-error', !data.within_zone);
-                if (distanceInput) distanceInput.value = data.distance_km;
+                if (distanceInput) distanceInput.value = data.distance_km < 100 ? data.distance_km : '';
               } else {
                 zoneResult.textContent = data.error || 'Не удалось проверить адрес.';
               }

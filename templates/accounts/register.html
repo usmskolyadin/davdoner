@@ -3,19 +3,27 @@
 <section class="section">
   <div class="container auth-page">
     <h1>Регистрация</h1>
+    <p class="auth-intro">{% if next %}После регистрации вы вернётесь к оформлению. Блюда останутся в корзине.{% else %}Сохраняйте контакты и следите за заказами в личном кабинете.{% endif %}</p>
     <form method="post" class="auth-form">
       {% csrf_token %}
-      {% for field in form %}
-        <div class="field">
-          <label>{{ field.label }}</label>
-          {{ field }}
-          {% if field.errors %}<p class="field-error">{{ field.errors.0 }}</p>{% endif %}
-          {% if field.help_text %}<p class="hint">{{ field.help_text }}</p>{% endif %}
+      {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+      {% include 'accounts/fields.html' %}
+      <div class="legal-options">
+        <div class="legal-option">
+          {{ form.accept_terms }}
+          <label for="{{ form.accept_terms.id_for_label }}">Принимаю <a href="{% url 'pages:terms' %}" target="_blank" rel="noopener">пользовательское соглашение</a></label>
+          {{ form.accept_terms.errors }}
         </div>
-      {% endfor %}
+        <div class="legal-option">
+          {{ form.consent }}
+          <label for="{{ form.consent.id_for_label }}">Даю <a href="{% url 'pages:consent' %}" target="_blank" rel="noopener">согласие на обработку персональных данных</a></label>
+          {{ form.consent.errors }}
+        </div>
+        <a class="legal-option__policy" href="{% url 'pages:privacy' %}" target="_blank" rel="noopener">Политика конфиденциальности</a>
+      </div>
       <button type="submit" class="btn btn--primary btn--lg btn--block">Создать аккаунт</button>
     </form>
-    <p class="auth-switch">Уже есть аккаунт? <a href="{% url 'accounts:login' %}">Войти</a></p>
+    <p class="auth-switch">Уже есть аккаунт? <a href="{% url 'accounts:login' %}{% if next %}?next={{ next|urlencode }}{% endif %}">Войти</a></p>
   </div>
 </section>
 {% endblock %}

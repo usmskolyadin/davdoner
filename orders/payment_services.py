@@ -38,6 +38,8 @@ def start_payment(order: Order) -> PaymentAttempt:
     gateway = get_payment_gateway()
     with transaction.atomic():
         locked_order = Order.objects.select_for_update().get(pk=order.pk)
+        if locked_order.status != Order.Status.CONFIRMED:
+            raise PaymentGatewayError('Онлайн-оплата доступна после подтверждения заказа.')
         if locked_order.payment_status in {
             Order.PaymentStatus.PAID,
             Order.PaymentStatus.REFUND_PENDING,

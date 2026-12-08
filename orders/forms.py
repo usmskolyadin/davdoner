@@ -5,19 +5,17 @@ from .models import Order
 
 
 class CheckoutForm(forms.ModelForm):
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        if not getattr(settings, 'PAYMENT_GATEWAY', ''):
-            self.fields['payment_method'].choices = [
-                choice for choice in self.fields['payment_method'].choices
-                if choice[0] != Order.PaymentMethod.ONLINE
-            ]
+    accept_offer = forms.BooleanField(error_messages={'required': 'Примите условия публичной оферты.'})
+    distance_km = forms.DecimalField(
+        required=False, min_value=0, max_digits=4, decimal_places=2,
+        widget=forms.HiddenInput(attrs={'data-distance-input': ''}),
+    )
 
     class Meta:
         model = Order
         fields = [
             'customer_name', 'customer_email', 'phone', 'delivery_type', 'address',
-            'comment', 'preferred_time', 'payment_method',
+            'comment', 'preferred_time',
         ]
         widgets = {
             'customer_name': forms.TextInput(attrs={'placeholder': 'Ваше имя', 'class': 'input'}),
@@ -34,7 +32,6 @@ class CheckoutForm(forms.ModelForm):
             'preferred_time': forms.TextInput(attrs={
                 'placeholder': 'Как можно скорее', 'class': 'input',
             }),
-            'payment_method': forms.RadioSelect,
         }
         labels = {
             'customer_name': 'Имя',
@@ -44,7 +41,6 @@ class CheckoutForm(forms.ModelForm):
             'address': 'Адрес доставки',
             'comment': 'Комментарий к заказу',
             'preferred_time': 'Желаемое время',
-            'payment_method': 'Способ оплаты',
         }
 
     def clean(self):
@@ -53,9 +49,13 @@ class CheckoutForm(forms.ModelForm):
         address = cleaned_data.get('address')
         if delivery_type == Order.DeliveryType.DELIVERY and not address:
             self.add_error('address', 'Укажите адрес доставки.')
+        if delivery_type == Order.DeliveryType.PICKUP:
+            cleaned_data['address'] = ''
+            cleaned_data['distance_km'] = None
+        if not settings.TOCHKA_FISCALIZATION_ENABLED:
+            cleaned_data['customer_email'] = ''
         if (
             settings.TOCHKA_FISCALIZATION_ENABLED
-            and cleaned_data.get('payment_method') == Order.PaymentMethod.ONLINE
             and not cleaned_data.get('customer_email')
         ):
             self.add_error('customer_email', 'Укажите email для кассового чека.')

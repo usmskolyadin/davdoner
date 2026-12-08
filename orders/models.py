@@ -86,6 +86,7 @@ class Order(models.Model):
     )
     customer_name = models.CharField('Имя покупателя', max_length=120)
     customer_email = models.EmailField('Email покупателя', max_length=254, blank=True)
+    offer_version = models.CharField('Редакция оферты', max_length=20, blank=True, editable=False)
     phone = models.CharField('Телефон', max_length=32)
 
     delivery_type = models.CharField(
